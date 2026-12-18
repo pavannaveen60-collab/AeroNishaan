@@ -21,9 +21,10 @@ export default function IncidentMap({ incidents, selectedIncidentId, onSelectInc
 
     void import("maplibre-gl").then((maplibre) => {
       if (cancelled || !mapContainer.current) return;
+      const token = "pk.eyJ1IjoiaGVtYW50aGJhdmltYW5lMDEiLCJhIjoiY214azJrcndvMGNrMjMwb2h0cWR2YjBldiJ9.e5cMpN6v9ImIaNfMncgkEA";
       const instance = new maplibre.Map({
         container: mapContainer.current,
-        style: "https://tiles.openfreemap.org/styles/positron",
+        style: `https://api.mapbox.com/styles/v1/mapbox/streets-v11?access_token=${token}`,
         center: [77.21, 28.61],
         zoom: 12.4,
         attributionControl: false,
@@ -31,6 +32,7 @@ export default function IncidentMap({ incidents, selectedIncidentId, onSelectInc
       });
       instance.addControl(new maplibre.NavigationControl({ showCompass: false }), "top-right");
       instance.addControl(new maplibre.AttributionControl({ compact: true }), "bottom-right");
+      instance.on("error", (e: maplibre.MaplibreError) => console.error("MapLibre error:", e));
       instance.once("load", () => setMapReady(true));
       map = instance;
       mapRef.current = instance;
