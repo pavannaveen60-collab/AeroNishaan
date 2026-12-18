@@ -221,3 +221,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+.venv/
+.env
+.env.local
+.aws-sam/
+__pycache__/
+.pytest_cache/

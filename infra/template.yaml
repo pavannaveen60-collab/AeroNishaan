@@ -1,0 +1,96 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+
+Description: AeroNishaan AWS Infrastructure
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 30
+    MemorySize: 256
+
+Resources:
+
+  EvidenceBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+
+  ReportsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: AeroNishaanReports
+      BillingMode: PAY_PER_REQUEST
+
+      AttributeDefinitions:
+        - AttributeName: report_id
+          AttributeType: S
+
+      KeySchema:
+        - AttributeName: report_id
+          KeyType: HASH
+
+      SSESpecification:
+        SSEEnabled: true
+
+  IncidentsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: AeroNishaanIncidents
+      BillingMode: PAY_PER_REQUEST
+
+      AttributeDefinitions:
+        - AttributeName: incident_id
+          AttributeType: S
+
+      KeySchema:
+        - AttributeName: incident_id
+          KeyType: HASH
+
+      SSESpecification:
+        SSEEnabled: true
+
+  AeroNishaanApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: prod
+
+  HealthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: health/
+      Handler: app.lambda_handler
+
+      Events:
+        HealthApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AeroNishaanApi
+            Path: /api/v1/health
+            Method: GET
+Outputs:
+
+  EvidenceBucketName:
+    Value: !Ref EvidenceBucket
+
+  ReportsTableName:
+    Value: !Ref ReportsTable
+
+  IncidentsTableName:
+    Value: !Ref IncidentsTable
+
+  ApiUrl:
+    Value: !Sub "https://${AeroNishaanApi}.execute-api.${AWS::Region}.amazonaws.com/prod"
