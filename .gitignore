@@ -221,3 +221,14 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# AeroNishaan local runtime data
+.local/
+uploads/
+backend/uploads/
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+secrets*.*
+**/secrets*.*
