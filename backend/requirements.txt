@@ -1,0 +1,23 @@
+# backend/requirements.txt
+# Core
+fastapi==0.115.5
+uvicorn[standard]==0.32.1
+pydantic==2.10.2
+pydantic-settings==2.6.1
+
+# HTTP client (for Open-Meteo)
+httpx==0.27.2
+
+# PDF generation
+reportlab==4.2.5
+
+# AWS (Preethi's module)
+boto3==1.35.74
+botocore==1.35.74
+
+# Auth (Cognito JWT verification – Mukunda's auth middleware)
+python-jose[cryptography]==3.3.0
+python-multipart==0.0.12
+
+# Utilities
+python-dotenv==1.0.1
