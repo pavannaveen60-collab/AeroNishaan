@@ -224,3 +224,21 @@ __marimo__/
 
 node_modules/
 .next/
+# AeroNishaan local runtime data
+.local/
+uploads/
+backend/uploads/
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+secrets*.*
+**/secrets*.*
+
+# Additional deployment and security exclusions
+.env.*
+!.env.example
+.aws-sam/
+.DS_Store
+*.pem
+*.key
