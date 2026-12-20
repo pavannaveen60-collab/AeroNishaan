@@ -14,7 +14,7 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
+/lib/
 lib64/
 parts/
 sdist/
@@ -208,6 +208,9 @@ cython_debug/
 # Temporary file for partial code execution
 tempCodeRunnerFile.py
 
+# Conversation handoff file
+conversation.md
+
 # Ruff stuff:
 .ruff_cache/
 
@@ -221,3 +224,30 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+node_modules/
+.next/
+# AeroNishaan local runtime data
+.local/
+uploads/
+backend/uploads/
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+secrets*.*
+**/secrets*.*
+
+# Additional deployment and security exclusions
+.env.*
+!.env.example
+.aws-sam/
+.DS_Store
+*.pem
+*.key
+.venv/
+.env
+.env.local
+.aws-sam/
+__pycache__/
+.pytest_cache/

@@ -1,0 +1,336 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+
+Description: AeroNishaan AWS Infrastructure
+
+Globals:
+  Function:
+    Timeout: 30
+    MemorySize: 256
+
+Parameters:
+  FrontendOrigin:
+    Type: String
+    Default: http://localhost:3001
+  GeminiEnabled:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+  GeminiModel:
+    Type: String
+    Default: "gemini-3.5-flash-lite"
+  GeminiApiKeySecretArn:
+    Type: String
+    Default: ""
+
+Conditions:
+  GeminiSecretAccessEnabled: !Equals [!Ref GeminiEnabled, "true"]
+
+Resources:
+
+  # Amazon S3 - Private evidence storage
+
+  EvidenceBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+
+  # Amazon DynamoDB - Reports table
+
+  ReportsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: AeroNishaanReports
+      BillingMode: PAY_PER_REQUEST
+
+      AttributeDefinitions:
+        - AttributeName: report_id
+          AttributeType: S
+
+      KeySchema:
+        - AttributeName: report_id
+          KeyType: HASH
+
+      SSESpecification:
+        SSEEnabled: true
+
+  # Amazon DynamoDB - Incidents table
+
+  IncidentsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: AeroNishaanIncidents
+      BillingMode: PAY_PER_REQUEST
+
+      AttributeDefinitions:
+        - AttributeName: incident_id
+          AttributeType: S
+
+      KeySchema:
+        - AttributeName: incident_id
+          KeyType: HASH
+
+      SSESpecification:
+        SSEEnabled: true
+
+  ImageObservationsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: AeroNishaanImageObservations
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: owner_hash
+          AttributeType: S
+        - AttributeName: observation_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: owner_hash
+          KeyType: HASH
+        - AttributeName: observation_id
+          KeyType: RANGE
+      SSESpecification:
+        SSEEnabled: true
+
+  # Amazon Cognito - User authentication
+
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: AeroNishaanUsers
+
+      UsernameAttributes:
+        - email
+
+      AutoVerifiedAttributes:
+        - email
+
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireUppercase: true
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+
+  # Amazon Cognito - Frontend application client
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: AeroNishaanWebClient
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows:
+        - code
+      AllowedOAuthScopes:
+        - openid
+        - email
+      SupportedIdentityProviders:
+        - COGNITO
+      CallbackURLs:
+        - !Sub "${FrontendOrigin}/"
+      LogoutURLs:
+        - !Sub "${FrontendOrigin}/"
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+
+  UserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      UserPoolId: !Ref UserPool
+      Domain: !Sub "aeronishaan-${AWS::AccountId}-${AWS::Region}"
+
+  # Amazon API Gateway - HTTP API
+
+  AeroNishaanApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: prod
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref FrontendOrigin
+        AllowHeaders:
+          - Authorization
+          - Content-Type
+          - X-Owner-ID
+        AllowMethods:
+          - GET
+          - POST
+          - PUT
+          - DELETE
+          - OPTIONS
+        ExposeHeaders:
+          - X-Export-ID
+
+      Auth:
+        DefaultAuthorizer: CognitoAuthorizer
+
+        Authorizers:
+          CognitoAuthorizer:
+            IdentitySource: "$request.header.Authorization"
+
+            JwtConfiguration:
+              issuer: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}"
+
+              audience:
+                - !Ref UserPoolClient
+
+  # AWS Lambda - Public health check
+
+  HealthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: health/
+      Handler: app.lambda_handler
+
+      Events:
+        HealthApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AeroNishaanApi
+            Path: /api/v1/health
+            Method: GET
+
+            Auth:
+              Authorizer: NONE
+
+  AppFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      Dockerfile: infra/Dockerfile
+      DockerContext: ../
+      DockerTag: python312-v1
+    Properties:
+      PackageType: Image
+      Architectures:
+        - arm64
+      MemorySize: 1024
+      Timeout: 30
+      Environment:
+        Variables:
+          AWS_ENABLED: "true"
+          AUTH_ENABLED: "true"
+          ENVIRONMENT: aws
+          DATABASE_URL: sqlite:////tmp/aeronishaan.db
+          STORAGE_ROOT: /tmp/aeronishaan-storage
+          S3_BUCKET: !Ref EvidenceBucket
+          REPORTS_TABLE: !Ref ReportsTable
+          INCIDENTS_TABLE: !Ref IncidentsTable
+          IMAGE_OBSERVATIONS_TABLE: !Ref ImageObservationsTable
+          COGNITO_ISSUER: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}"
+          COGNITO_CLIENT_ID: !Ref UserPoolClient
+          CORS_ORIGINS: !Ref FrontendOrigin
+          GEMINI_ENABLED: !Ref GeminiEnabled
+          GEMINI_MODEL: !Ref GeminiModel
+          GEMINI_API_KEY_SECRET_ARN: !Ref GeminiApiKeySecretArn
+      Policies:
+        - S3CrudPolicy:
+            BucketName: !Ref EvidenceBucket
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ReportsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref IncidentsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ImageObservationsTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - rekognition:DetectFaces
+                - rekognition:DetectText
+                - rekognition:DetectLabels
+              Resource: "*"
+            - Effect: Allow
+              Action: bedrock:InvokeModel
+              Resource:
+                - !Sub "arn:${AWS::Partition}:bedrock:*:*:inference-profile/us.amazon.nova-2-lite-v1:0"
+                - !Sub "arn:${AWS::Partition}:bedrock:*::foundation-model/amazon.nova-2-lite-v1:0"
+        - !If
+          - GeminiSecretAccessEnabled
+          - Statement:
+              - Effect: Allow
+                Action:
+                  - secretsmanager:GetSecretValue
+                Resource: !Ref GeminiApiKeySecretArn
+          - !Ref AWS::NoValue
+      Events:
+        AppApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AeroNishaanApi
+            Path: /api/v1/{proxy+}
+            Method: ANY
+        CorsPreflight:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AeroNishaanApi
+            Path: /api/v1/{proxy+}
+            Method: OPTIONS
+            Auth:
+              Authorizer: NONE
+        PublicEnvironment:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AeroNishaanApi
+            Path: /api/v1/environment
+            Method: GET
+            Auth:
+              Authorizer: NONE
+
+# Deployment outputs
+
+Outputs:
+
+  EvidenceBucketName:
+    Description: Private evidence storage bucket
+    Value: !Ref EvidenceBucket
+
+  ReportsTableName:
+    Description: DynamoDB reports table
+    Value: !Ref ReportsTable
+
+  IncidentsTableName:
+    Description: DynamoDB incidents table
+    Value: !Ref IncidentsTable
+
+  ApiUrl:
+    Description: AeroNishaan API Gateway URL
+    Value: !Sub "https://${AeroNishaanApi}.execute-api.${AWS::Region}.amazonaws.com/prod"
+
+  CognitoUserPoolId:
+    Description: Cognito user pool ID
+    Value: !Ref UserPool
+
+  CognitoClientId:
+    Description: Cognito frontend application client ID
+    Value: !Ref UserPoolClient
+
+  CognitoDomain:
+    Description: Hosted login URL
+    Value: !Sub "https://${UserPoolDomain}.auth.${AWS::Region}.amazoncognito.com"
