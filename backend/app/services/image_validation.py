@@ -51,7 +51,7 @@ class ImageValidationService:
         min_height: int = 240,
         max_width: int = 8192,
         max_height: int = 8192,
-        blur_variance_threshold: float = 100.0,
+        blur_variance_threshold: float = 8.0,
         darkness_mean_threshold: float = 45.0,
     ):
         self.max_size_bytes = max_size_bytes
@@ -173,16 +173,29 @@ class ImageValidationService:
     def _quality_retake_reasons(self, normalized: bytes) -> list[str]:
         reasons: list[str] = []
         try:
-            import cv2
             import numpy as np
-            with Image.open(BytesIO(normalized)) as image:
-                array = np.asarray(image.convert("RGB"))
-            bgr = cv2.cvtColor(array, cv2.COLOR_RGB2BGR)
-            gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
 
-            laplacian_variance = float(cv2.Laplacian(gray, cv2.CV_64F).var())
-            contrast = float(gray.std())
-            if laplacian_variance < self.blur_variance_threshold and (contrast < 5 or contrast >= 20):
+            with Image.open(BytesIO(normalized)) as image:
+                gray_image = image.convert("L")
+                gray_image.thumbnail(
+                    (640, 640),
+                    Image.Resampling.LANCZOS
+                )
+                gray = np.asarray(
+                    gray_image,
+                    dtype=np.float64
+                )
+
+            center = gray[1:-1, 1:-1]
+            laplacian = (
+                gray[:-2, 1:-1]
+                + gray[2:, 1:-1]
+                + gray[1:-1, :-2]
+                + gray[1:-1, 2:]
+                - 4.0 * center
+            )
+            laplacian_variance = float(laplacian.var())
+            if laplacian_variance < self.blur_variance_threshold:
                 reasons.append("too_blurry")
 
             mean_brightness = float(gray.mean())
