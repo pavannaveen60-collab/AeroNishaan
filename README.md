@@ -281,3 +281,22 @@ MIT License.
 ---
 
 Built for AWS Winter Hacks 2026.
+
+## AeroAlert — Hyperlocal Community Alerts
+
+AeroAlert connects individual environmental observations
+with nearby communities.
+
+- Location-based alerts within an approximate 2 km radius.
+- Automatic checks for new shared observations every 20 seconds.
+- Opt-in location access and voluntary observation sharing.
+- Filters rejected, irrelevant and expired observations.
+- Shares the possible environmental category, distance and time
+  without exposing the reporter's identity or private photograph.
+- Built using AWS Lambda, Amazon API Gateway,
+  Amazon DynamoDB and AWS Amplify.
+
+The current implementation delivers alerts while the map
+screen is open. Background push notifications are not supported.
+Community observations are not certified emergency warnings.
+
