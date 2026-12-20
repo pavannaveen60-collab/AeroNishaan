@@ -1,0 +1,14 @@
+.git
+.venv
+.aws-sam
+.local
+**/.local
+**/node_modules
+**/.next
+**/__pycache__
+**/.env
+**/.env.local
+**/uploads
+frontend
+tests
+backend/tests

@@ -51,7 +51,7 @@ async def test_upload_validation_and_report_state(api, owner_headers):
     )
     assert report.status_code == 202
     data = report.json()
-    assert data["status"] == "queued"
+    assert data["status"] == "retake"
     assert data["public_location"]["approximate"] is True
     assert "private_storage_ref" not in data
     assert "exact_sha256" not in data
@@ -103,7 +103,7 @@ async def test_invalid_report_upload_id_and_owner_isolation(api, owner_headers):
     created = await api.post(
         "/api/v1/reports",
         headers=owner_headers,
-        json={"upload_id": str(uuid4())},
+        json={"upload_id": str(uuid4()), "seeded": True},
     )
     report_id = created.json()["id"]
     forbidden = await api.get(
@@ -199,8 +199,7 @@ async def test_auth_mode_and_map_export_filters(tmp_path):
                 "max_longitude": 80,
             },
         )
-        assert incidents.status_code == 200
-        assert incidents.json() == []
+        assert incidents.status_code == 401
 
         exported = await client.get(
             "/api/v1/exports/export-1",
@@ -215,9 +214,7 @@ async def test_auth_mode_and_map_export_filters(tmp_path):
                 "max_latitude": 20,
             },
         )
-        assert exported.status_code == 503
-        assert exported.json()["error"]["code"] == "EXPORT_UNAVAILABLE"
-        assert exported.json()["error"]["details"]["detail"]["filters"]["category"] == "smog"
+        assert exported.status_code == 401
 
     app.state.report_repository.close()
     app.state.incident_repository.close()

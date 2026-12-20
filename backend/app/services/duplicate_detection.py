@@ -100,6 +100,7 @@ class DuplicateDetectionService:
                 CREATE TABLE IF NOT EXISTS observations (
                     id TEXT PRIMARY KEY,
                     report_id TEXT NOT NULL UNIQUE,
+                    owner_id TEXT,
                     sha256 TEXT NOT NULL,
                     perceptual_hash TEXT NOT NULL,
                     latitude REAL,
@@ -108,6 +109,9 @@ class DuplicateDetectionService:
                 )
                 """
             )
+            columns = {row["name"] for row in connection.execute("PRAGMA table_info(observations)").fetchall()}
+            if "owner_id" not in columns:
+                connection.execute("ALTER TABLE observations ADD COLUMN owner_id TEXT")
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_observations_sha256 ON observations(sha256)"
             )
@@ -151,12 +155,13 @@ class DuplicateDetectionService:
         latitude: Optional[float] = None,
         longitude: Optional[float] = None,
         observed_at: Optional[str] = None,
+        owner_id: Optional[str] = None,
     ) -> DuplicateResult:
         sha256 = self.sha256(image_bytes)
         perceptual_hash, _ = self.perceptual_hash(image_bytes)
         observed_at = observed_at or _utc_now()
 
-        exact = self._get_exact(sha256)
+        exact = self._get_exact(sha256, owner_id)
         if exact is not None:
             return self._duplicate_result(
                 observation_id=observation_id,
@@ -171,7 +176,7 @@ class DuplicateDetectionService:
                 perceptual_distance=0,
             )
 
-        best = self._get_perceptual_match(perceptual_hash)
+        best = self._get_perceptual_match(perceptual_hash, owner_id)
         if best is not None:
             return self._duplicate_result(
                 observation_id=observation_id,
@@ -195,7 +200,7 @@ class DuplicateDetectionService:
             longitude=longitude,
             observed_at=observed_at,
         )
-        self._insert(observation)
+        self._insert(observation, owner_id)
         cluster_id = self._run_geo_time_hook(
             {
                 "observation_id": observation_id,
@@ -276,16 +281,17 @@ class DuplicateDetectionService:
             geo_time_cluster_id=cluster_id,
         )
 
-    def _get_exact(self, sha256: str) -> Optional[Observation]:
+    def _get_exact(self, sha256: str, owner_id: Optional[str]) -> Optional[Observation]:
         row = self._connection.execute(
-            "SELECT * FROM observations WHERE sha256 = ? ORDER BY observed_at ASC LIMIT 1",
-            (sha256,),
+            "SELECT * FROM observations WHERE sha256 = ? AND (? IS NULL OR owner_id = ?) ORDER BY observed_at ASC LIMIT 1",
+            (sha256, owner_id, owner_id),
         ).fetchone()
         return self._observation_from_row(row) if row else None
 
     def _get_perceptual_match(
         self,
         perceptual_hash: str,
+        owner_id: Optional[str],
     ) -> Optional[tuple[Observation, int]]:
         try:
             from imagehash import hex_to_hash
@@ -297,7 +303,8 @@ class DuplicateDetectionService:
         candidate = hex_to_hash(perceptual_hash)
         best: Optional[tuple[Observation, int]] = None
         rows = self._connection.execute(
-            "SELECT * FROM observations ORDER BY observed_at ASC"
+            "SELECT * FROM observations WHERE (? IS NULL OR owner_id = ?) ORDER BY observed_at ASC",
+            (owner_id, owner_id),
         ).fetchall()
         for row in rows:
             observation = self._observation_from_row(row)
@@ -307,18 +314,19 @@ class DuplicateDetectionService:
                     best = (observation, distance)
         return best
 
-    def _insert(self, observation: Observation) -> None:
+    def _insert(self, observation: Observation, owner_id: Optional[str]) -> None:
         with self._connection as connection:
             connection.execute(
                 """
                 INSERT INTO observations (
-                    id, report_id, sha256, perceptual_hash,
+                    id, report_id, owner_id, sha256, perceptual_hash,
                     latitude, longitude, observed_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     observation.id,
                     observation.report_id,
+                    owner_id,
                     observation.sha256,
                     observation.perceptual_hash,
                     observation.latitude,

@@ -69,7 +69,7 @@ class BackendRouteTests(unittest.TestCase):
         )
         self.assertEqual(202, report.status_code)
         report_data = report.json()
-        self.assertEqual("queued", report_data["status"])
+        self.assertEqual("retake", report_data["status"])
         self.assertTrue(report_data["public_location"]["approximate"])
         self.assertTrue(report_data["created_at"].endswith("Z"))
 
@@ -78,12 +78,31 @@ class BackendRouteTests(unittest.TestCase):
             headers=self.headers,
         )
         self.assertEqual(200, fetched.status_code)
+        self.assertIn("processing", fetched.json())
+        image = self.client.get(
+            f"/api/v1/reports/{report_data['id']}/image",
+            headers=self.headers,
+        )
+        self.assertEqual(200, image.status_code)
+        self.assertTrue(image.content)
 
         deleted = self.client.delete(
             f"/api/v1/reports/{report_data['id']}",
             headers=self.headers,
         )
         self.assertEqual(204, deleted.status_code)
+        self.assertEqual(
+            404,
+            self.client.get(
+                f"/api/v1/reports/{report_data['id']}",
+                headers=self.headers,
+            ).status_code,
+        )
+        forbidden_delete = self.client.delete(
+            f"/api/v1/reports/{report_data['id']}",
+            headers={"x-owner-id": "owner-b"},
+        )
+        self.assertIn(forbidden_delete.status_code, (403, 404))
 
     def test_owner_isolation_pdf_and_export_states(self):
         report = self.client.post(
@@ -115,8 +134,8 @@ class BackendRouteTests(unittest.TestCase):
             "/api/v1/exports/export-1",
             headers=self.headers,
         )
-        self.assertEqual(503, export.status_code)
-        self.assertEqual("unavailable", export.json()["detail"]["status"])
+        self.assertEqual(404, export.status_code)
+        self.assertEqual("NOT_FOUND", export.json()["error"]["code"])
 
 
 if __name__ == "__main__":

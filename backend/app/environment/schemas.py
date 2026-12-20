@@ -8,6 +8,14 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 
+class ForecastReading(BaseModel):
+    timestamp: datetime
+    temperature_c: Optional[float] = None
+    visibility_m: Optional[float] = None
+    weather_code: Optional[int] = None
+    precipitation_probability: Optional[float] = None
+
+
 class WeatherSnapshot(BaseModel):
     """Current + 1-hour forecast weather at a coordinate."""
 
@@ -26,6 +34,7 @@ class WeatherSnapshot(BaseModel):
     # ── Next-hour forecast fields ──────────────────────────────────────────
     forecast_precipitation_mm: Optional[float] = None
     forecast_visibility_m: Optional[float] = None
+    forecast: list[ForecastReading] = Field(default_factory=list)
 
     # ── Data-quality flags ────────────────────────────────────────────────
     # Open-Meteo returns model-based estimates, not station readings.

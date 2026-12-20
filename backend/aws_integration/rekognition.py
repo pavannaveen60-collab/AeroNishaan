@@ -66,6 +66,20 @@ def protect_image(image_bytes: bytes, client=None):
         Image={"Bytes": clean_bytes}
     )
 
+    try:
+        labels_response = client.detect_labels(
+            Image={"Bytes": clean_bytes},
+            MaxLabels=30,
+            MinConfidence=55,
+        )
+    except (AttributeError, TypeError):
+        labels_response = {}
+    labels = [
+        {"name": item.get("Name"), "confidence": item.get("Confidence")}
+        for item in labels_response.get("Labels", [])
+        if isinstance(item, dict)
+    ] if isinstance(labels_response, dict) else []
+
     face_count = 0
     text_count = 0
 
@@ -86,7 +100,31 @@ def protect_image(image_bytes: bytes, client=None):
         "image_bytes": output.getvalue(),
         "faces_redacted": face_count,
         "text_regions_redacted": text_count,
+        "labels": labels,
+        "relevance": relevance_from_labels(labels),
         "privacy_status": "review",
         "public_safe": False,
         "requires_review": True
     }
+
+
+def relevance_from_labels(labels):
+    relevant = {
+        "smoke", "smog", "fog", "mist", "haze", "dust", "fire", "flame",
+        "air pollution", "pollution", "factory", "industrial", "construction",
+        "outdoor", "sky", "weather", "atmosphere",
+    }
+    irrelevant = {
+        "person", "selfie", "document", "text", "screenshot", "computer",
+        "indoor", "furniture",
+    }
+    names = {str(item.get("name", "")).lower() for item in labels}
+    matched_relevant = sorted(names & relevant)
+    matched_irrelevant = sorted(names & irrelevant)
+    if matched_relevant:
+        return {"status": "potentially_relevant", "matched_labels": matched_relevant}
+    if matched_irrelevant and not (names & {"outdoor", "sky", "weather", "atmosphere"}):
+        return {"status": "likely_irrelevant", "matched_labels": matched_irrelevant}
+    if names:
+        return {"status": "inconclusive", "matched_labels": []}
+    return {"status": "relevance_analysis_unavailable", "matched_labels": []}

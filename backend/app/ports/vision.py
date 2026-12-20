@@ -78,6 +78,7 @@ class VisionAnalysis:
     image_quality: Optional[ImageQuality] = None
     visible_indicators: tuple[str, ...] = ()
     classification_reason: Optional[str] = None
+    human_title: Optional[str] = None
     privacy_concerns: tuple[str, ...] = ()
     required_environmental_data: tuple[str, ...] = ()
     limitations: tuple[str, ...] = ()
@@ -99,6 +100,7 @@ class VisionAnalysis:
             "image_quality": self.image_quality.value if self.image_quality else None,
             "visible_indicators": list(self.visible_indicators),
             "classification_reason": self.classification_reason,
+            "human_title": self.human_title,
             "privacy_concerns": list(self.privacy_concerns),
             "required_environmental_data": list(self.required_environmental_data),
             "limitations": list(self.limitations),

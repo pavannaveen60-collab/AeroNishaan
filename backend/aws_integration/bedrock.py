@@ -29,7 +29,8 @@ Return only a valid JSON object with these fields:
 
 relevance: relevant, irrelevant, or unclear
 image_quality: good, poor, or unclear
-category: fog, smog, smoke, dust, unclear, or irrelevant
+category: fog, mist, smog, haze, smoke, open_waste_burning,
+industrial_emissions, dust, vehicle_smoke, unclear, or irrelevant
 confidence: low, medium, or high
 visible_indicators: array of strings
 classification_reason: string

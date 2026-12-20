@@ -11,9 +11,14 @@ class ImageAnalysis(BaseModel):
 
     category: Literal[
         "fog",
+        "mist",
         "smog",
+        "haze",
         "smoke",
+        "open_waste_burning",
+        "industrial_emissions",
         "dust",
+        "vehicle_smoke",
         "unclear",
         "irrelevant"
     ]

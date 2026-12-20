@@ -36,6 +36,20 @@ class EvidencePDFRequest(BaseModel):
         le=1.0,
         description="AI classification confidence (not scientific verification)",
     )
+    # Optional persisted evidence metadata from the owner-authorized download route.
+    ai_provider: Optional[str] = None
+    ai_model: Optional[str] = None
+    ai_summary: Optional[str] = None
+    ai_limitations: list[str] = Field(default_factory=list)
+    analysis_status: Optional[str] = None
+    privacy_summary: Optional[str] = None
+    duplicate_summary: Optional[str] = None
+    image_sha256: Optional[str] = None
+    submitted_sha256: Optional[str] = None
+    review_status: Optional[str] = None
+    is_simulated_analysis: bool = False
+    # None retains legacy behavior; False explicitly means no score was computed.
+    corroboration_available: Optional[bool] = None
     # Nearby incidents provided by Mukunda's incidents endpoint
     nearby_incident_ids: list[str] = Field(default_factory=list)
 

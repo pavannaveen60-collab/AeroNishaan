@@ -101,6 +101,7 @@ class UploadCompleteResponse(SnakeCaseModel):
     status: Literal["uploaded", "retake", "sanitized", "review"]
     image: dict[str, Any] = Field(default_factory=dict)
     privacy: dict[str, Any] = Field(default_factory=dict)
+    integrity: dict[str, Any] = Field(default_factory=dict)
     raw_exposed: Literal[False] = False
 
 

@@ -181,12 +181,15 @@ class ImageValidationService:
             gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
 
             laplacian_variance = float(cv2.Laplacian(gray, cv2.CV_64F).var())
-            if laplacian_variance < self.blur_variance_threshold:
+            contrast = float(gray.std())
+            if laplacian_variance < self.blur_variance_threshold and (contrast < 5 or contrast >= 20):
                 reasons.append("too_blurry")
 
             mean_brightness = float(gray.mean())
             if mean_brightness < self.darkness_mean_threshold:
                 reasons.append("too_dark")
+            elif mean_brightness > 245:
+                reasons.append("too_bright")
         except ImportError:
             reasons.append("quality_check_unavailable")
         except Exception:

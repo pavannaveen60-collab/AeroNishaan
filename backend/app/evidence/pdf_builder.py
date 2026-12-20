@@ -9,7 +9,9 @@ import io
 import logging
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+from xml.sax.saxutils import escape
+from math import isfinite
 from typing import Optional
 
 from reportlab.lib import colors
@@ -19,6 +21,7 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import cm
 from reportlab.platypus import (
     HRFlowable,
+    KeepTogether,
     Image,
     Paragraph,
     SimpleDocTemplate,
@@ -34,12 +37,12 @@ from .schemas import EvidencePDFRequest, EvidencePDFResponse
 logger = logging.getLogger(__name__)
 
 # ── Colour palette ─────────────────────────────────────────────────────────────
-_BLUE = colors.HexColor("#1A3C5E")
+_BLUE = colors.HexColor("#174B38")
 _AMBER = colors.HexColor("#D97706")
 _RED = colors.HexColor("#DC2626")
 _GREEN = colors.HexColor("#16A34A")
-_LIGHT_GREY = colors.HexColor("#F3F4F6")
-_MID_GREY = colors.HexColor("#9CA3AF")
+_LIGHT_GREY = colors.HexColor("#F3F7F4")
+_MID_GREY = colors.HexColor("#51625B")
 _BORDER = colors.HexColor("#D1D5DB")
 _SIM_YELLOW = colors.HexColor("#FEF3C7")
 
@@ -70,6 +73,7 @@ def _styles() -> dict:
             textColor=_BLUE,
             spaceBefore=14,
             spaceAfter=4,
+            keepWithNext=True,
         ),
         "body": ParagraphStyle(
             "body",
@@ -102,6 +106,9 @@ def _styles() -> dict:
             textColor=_MID_GREY,
             alignment=TA_CENTER,
         ),
+        "cell": ParagraphStyle("cell", fontName="Helvetica", fontSize=8.5, leading=11, splitLongWords=True),
+        "cell_header": ParagraphStyle("cell_header", fontName="Helvetica-Bold", fontSize=8.5, leading=11, textColor=colors.white),
+        "hash": ParagraphStyle("hash", fontName="Courier", fontSize=8, leading=11, splitLongWords=True),
         "value_good": ParagraphStyle("value_good", fontName="Helvetica-Bold", fontSize=9, textColor=_GREEN),
         "value_warn": ParagraphStyle("value_warn", fontName="Helvetica-Bold", fontSize=9, textColor=_AMBER),
         "value_bad": ParagraphStyle("value_bad", fontName="Helvetica-Bold", fontSize=9, textColor=_RED),
@@ -130,6 +137,27 @@ def _fmt(val: Optional[float], unit: str = "", decimals: int = 1) -> str:
     if val is None:
         return "N/A (unavailable)"
     return f"{round(val, decimals)}{unit}"
+
+
+def _safe(value) -> str:
+    # ReportLab Paragraph parses markup. Persisted/user/provider strings are text.
+    text = str(value if value is not None else "Unavailable")
+    return escape(text.replace("⚠", "Warning:").replace("NO₂", "NO2").replace("O₃", "O3")).replace("\n", "<br/>")
+
+
+def _rows_as_paragraphs(rows: list, s: dict) -> list:
+    return [[Paragraph(_safe(v), s["cell_header" if i == 0 else "cell"]) for v in row]
+            for i, row in enumerate(rows)]
+
+
+def _ist(value: datetime) -> str:
+    utc = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return utc.astimezone(timezone(timedelta(hours=5, minutes=30))).strftime("%d %b %Y, %I:%M %p IST")
+
+
+def _utc(value: datetime) -> str:
+    utc = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return utc.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _weather_table(weather: WeatherSnapshot, s: dict) -> Table:
@@ -197,7 +225,7 @@ def _weather_table(weather: WeatherSnapshot, s: dict) -> Table:
         ],
     ]
 
-    t = Table(rows, colWidths=[3.8 * cm, 3.8 * cm, 3.8 * cm, 6.4 * cm])
+    t = Table(_rows_as_paragraphs(rows, s), colWidths=[3.7 * cm, 3.7 * cm, 3.7 * cm, 6.3 * cm], repeatRows=1)
     t.setStyle(
         TableStyle(
             [
@@ -221,7 +249,7 @@ def _weather_table(weather: WeatherSnapshot, s: dict) -> Table:
 
 def _aqi_table(aqi: AQISnapshot, s: dict) -> Table:
     rows = [
-        ["Pollutant", "Current", "1-hr Forecast", "WHO Guideline"],
+        ["Pollutant", "Current", "1-hr Forecast", "Reference guideline"],
         [
             "PM2.5",
             _fmt(aqi.pm2_5_ugm3, " µg/m³"),
@@ -238,16 +266,16 @@ def _aqi_table(aqi: AQISnapshot, s: dict) -> Table:
             "US AQI",
             _fmt(aqi.aqi_us, "", 0),
             _fmt(aqi.forecast_aqi_us, "", 0),
-            "≤50 Good",
+            "0-50 (US AQI: Good)",
         ],
         [
-            "NO₂",
+            "NO2",
             _fmt(aqi.no2_ugm3, " µg/m³"),
             "—",
             "25 µg/m³ (24-hr mean)",
         ],
         [
-            "O₃",
+            "O3",
             _fmt(aqi.o3_ugm3, " µg/m³"),
             "—",
             "100 µg/m³ (8-hr mean)",
@@ -260,7 +288,7 @@ def _aqi_table(aqi: AQISnapshot, s: dict) -> Table:
         ],
     ]
 
-    t = Table(rows, colWidths=[3.8 * cm, 3.8 * cm, 3.8 * cm, 6.4 * cm])
+    t = Table(_rows_as_paragraphs(rows, s), colWidths=[3.7 * cm, 3.7 * cm, 3.7 * cm, 6.3 * cm], repeatRows=1)
     t.setStyle(
         TableStyle(
             [
@@ -318,32 +346,6 @@ def _corroboration_bar_table(score: float, s: dict) -> Table:
     return t
 
 
-def _build_map_placeholder(lat: float, lon: float, s: dict) -> list:
-    """
-    Static map placeholder.
-    Replace with real map tile (Folium PNG export or Mukunda's map integration)
-    when the mapping module is available.
-    """
-    map_text = (
-        f"[MAP PLACEHOLDER]  Lat: {lat:.5f}, Lon: {lon:.5f}\n"
-        "Replace this placeholder by calling the map rendering function "
-        "from the frontend/map module (Pavan's feature/frontend-map branch)."
-    )
-    p = Paragraph(map_text, s["note"])
-    box = Table([[p]], colWidths=[17.8 * cm], rowHeights=[2.5 * cm])
-    box.setStyle(
-        TableStyle(
-            [
-                ("BOX", (0, 0), (-1, -1), 1, _BORDER),
-                ("BACKGROUND", (0, 0), (-1, -1), _LIGHT_GREY),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 8),
-            ]
-        )
-    )
-    return [box]
-
-
 def _decode_image(b64_str: str) -> Optional[io.BytesIO]:
     """Decode base64 image; return None on error."""
     try:
@@ -357,6 +359,7 @@ def _decode_image(b64_str: str) -> Optional[io.BytesIO]:
 def generate_evidence_pdf(
     request: EvidencePDFRequest,
     env: EnvironmentSnapshot,
+    *, persist: bool = True,
 ) -> tuple[bytes, EvidencePDFResponse]:
     """
     Build the evidence PDF.
@@ -393,7 +396,7 @@ def generate_evidence_pdf(
 
     story: list = []
     missing_all: list[str] = list(env.weather.missing_fields) + list(env.aqi.missing_fields)
-    is_simulated = env.weather.is_simulated or env.aqi.is_simulated
+    is_simulated = env.weather.is_simulated or env.aqi.is_simulated or request.is_simulated_analysis
 
     # ── Cover / Header ────────────────────────────────────────────────────
     story.append(Paragraph("AeroNishaan", s["title"]))
@@ -405,23 +408,28 @@ def generate_evidence_pdf(
     approx_lat = round(request.latitude, 2)
     approx_lon = round(request.longitude, 2)
 
+    generated_at = datetime.now(timezone.utc)
     summary_rows = [
         ["Field", "Value"],
         ["Incident ID", request.incident_id],
-        ["Category", request.category.upper()],
-        ["Reported At", request.reported_at.strftime("%Y-%m-%d %H:%M UTC")],
-        ["Location (approx.)", f"{approx_lat}, {approx_lon}  |  {request.location_label}"],
-        ["Report Generated", datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")],
+        ["Category", request.category.replace("_", " ").replace("-", " ").title()],
+        ["Reported At", _ist(request.reported_at)],
+        ["Location (approx.)", f"{approx_lat:.2f}, {approx_lon:.2f}  |  {request.location_label}"],
+        ["Report Generated", _ist(generated_at)],
     ]
+    if request.review_status:
+        summary_rows.append(["Review status", request.review_status])
+    if request.analysis_status:
+        summary_rows.append(["AI analysis", request.analysis_status])
+    if request.ai_provider or request.ai_model:
+        summary_rows.append(["AI provider / model", f"{request.ai_provider or 'Unavailable'} / {request.ai_model or 'Unavailable'}"])
     if request.ai_confidence is not None:
         summary_rows.append([
             "AI Confidence",
-            f"{request.ai_confidence * 100:.1f}%  ⚠ Not scientific verification",
+            f"{request.ai_confidence * 100:.1f}% (model score only)",
         ])
-    if request.reporter_note:
-        summary_rows.append(["Reporter Note", request.reporter_note[:200]])
 
-    summary_t = Table(summary_rows, colWidths=[5 * cm, 12.8 * cm])
+    summary_t = Table(_rows_as_paragraphs(summary_rows, s), colWidths=[4.5 * cm, 12.9 * cm], repeatRows=1)
     summary_t.setStyle(
         TableStyle(
             [
@@ -442,12 +450,19 @@ def generate_evidence_pdf(
     story.append(summary_t)
     story.append(Spacer(1, 0.4 * cm))
 
+    if request.reporter_note:
+        story.append(Paragraph("Report note: " + _safe(request.reporter_note), s["body"]))
+    if request.ai_summary:
+        story.append(Paragraph("AI assessment", s["section"]))
+        story.append(Paragraph(_safe(request.ai_summary), s["body"]))
+    for limitation in request.ai_limitations:
+        story.append(Paragraph("Limitation: " + _safe(limitation), s["note"]))
+
     # ── Simulated-data warning banner ─────────────────────────────────────
     if is_simulated:
         story.append(
             Paragraph(
-                "⚠ WARNING: Some environmental data in this report is SIMULATED due to "
-                "unavailability of live data. Simulated values must not be used as "
+                "WARNING: This report contains SIMULATED data or analysis. Simulated values must not be used as "
                 "factual evidence.",
                 s["sim_warning"],
             )
@@ -457,54 +472,65 @@ def generate_evidence_pdf(
     if missing_all:
         story.append(
             Paragraph(
-                f"⚠ ESTIMATED / UNAVAILABLE fields: {', '.join(set(missing_all))}. "
+                f"UNAVAILABLE fields: {_safe(', '.join(sorted(set(missing_all))))}. "
                 "These are listed as N/A in the tables below.",
                 s["note"],
             )
         )
 
-    # ── Map ───────────────────────────────────────────────────────────────
-    story.append(Paragraph("Location Map", s["section"]))
-    story.append(
-        Paragraph(
-            "Coordinates are approximate (rounded to 2 decimal places ≈ ±1 km).",
-            s["note"],
-        )
-    )
-    story.extend(_build_map_placeholder(approx_lat, approx_lon, s))
-    story.append(Spacer(1, 0.4 * cm))
+    story.append(Paragraph("Location is approximate (rounded to two decimal places). "
+                           "A map image is not included. Reported location has not been independently verified.", s["note"]))
 
     # ── Privacy-safe photograph ────────────────────────────────────────────
     if request.image_b64:
-        story.append(Paragraph("Evidence Photograph", s["section"]))
-        story.append(
+        photo_story = [Paragraph("Evidence Photograph", s["section"])]
+        photo_story.append(
             Paragraph(
-                "Faces and vehicle number plates have been blurred before inclusion.",
+                "Stored review candidate only; not a privacy certification or a verified original.",
                 s["note"],
             )
         )
         img_buf = _decode_image(request.image_b64)
         if img_buf:
             try:
-                img = Image(img_buf, width=10 * cm, height=7 * cm, kind="proportional")
-                story.append(img)
+                img = Image(img_buf, width=14 * cm, height=6.5 * cm, kind="proportional")
+                img.hAlign = "LEFT"
+                img.wrap(14 * cm, 6.5 * cm)
+                photo_story.append(img)
             except Exception as exc:
                 logger.warning("Could not render image in PDF: %s", exc)
-                story.append(Paragraph("[Image rendering failed]", s["note"]))
+                photo_story.append(Paragraph("Review candidate could not be rendered.", s["note"]))
         else:
-            story.append(Paragraph("[Image could not be decoded]", s["note"]))
+            photo_story.append(Paragraph("Review candidate could not be decoded.", s["note"]))
+        story.append(KeepTogether(photo_story))
         story.append(Spacer(1, 0.4 * cm))
+
+    if not request.image_b64:
+        story.append(Paragraph("Evidence photograph: unavailable or excluded from this export.", s["note"]))
+
+    story.append(Paragraph("Evidence and privacy checks", s["section"]))
+    story.append(Paragraph("Privacy: " + _safe(request.privacy_summary or "Processing details unavailable."), s["body"]))
+    story.append(Paragraph("Duplicate detection: " + _safe(request.duplicate_summary or "Check unavailable."), s["body"]))
+    story.append(Paragraph("Stored candidate SHA-256 (before PDF embedding; not proof of authenticity)", s["note"]))
+    story.append(Paragraph(_safe(request.image_sha256 or "Unavailable"), s["hash"]))
+    if request.submitted_sha256:
+        story.append(Paragraph("Persisted submitted-image SHA-256 (may differ from the candidate)", s["note"]))
+        story.append(Paragraph(_safe(request.submitted_sha256), s["hash"]))
+
+    story.append(Spacer(1, 0.2 * cm))
+    story.append(Paragraph("Technical timestamps: reported " + _utc(request.reported_at) +
+                           " | generated " + _utc(generated_at), s["note"]))
 
     # ── Weather data ──────────────────────────────────────────────────────
     story.append(Paragraph("Weather Conditions", s["section"]))
     story.append(
         Paragraph(
-            f"Source: {env.weather.source}  |  Fetched: {env.weather.fetched_at.strftime('%Y-%m-%d %H:%M UTC')}",
+            f"Source: {_safe(env.weather.source)} | Retrieved: {_ist(env.weather.fetched_at) if env.weather.source != 'Unavailable' else 'Unavailable'}",
             s["note"],
         )
     )
     if env.weather.is_simulated:
-        story.append(Paragraph("⚠ SIMULATED DATA – not based on live readings.", s["sim_warning"]))
+        story.append(Paragraph("SIMULATED DATA – not based on live readings.", s["sim_warning"]))
     story.append(_weather_table(env.weather, s))
     story.append(Spacer(1, 0.4 * cm))
 
@@ -512,12 +538,12 @@ def generate_evidence_pdf(
     story.append(Paragraph("Air Quality Index (AQI)", s["section"]))
     story.append(
         Paragraph(
-            f"Source: {env.aqi.source}  |  Fetched: {env.aqi.fetched_at.strftime('%Y-%m-%d %H:%M UTC')}",
+            f"Source: {_safe(env.aqi.source)} | Retrieved: {_ist(env.aqi.fetched_at) if env.aqi.source != 'Unavailable' else 'Unavailable'}",
             s["note"],
         )
     )
     if env.aqi.is_simulated:
-        story.append(Paragraph("⚠ SIMULATED DATA – not based on live readings.", s["sim_warning"]))
+        story.append(Paragraph("SIMULATED DATA – not based on live readings.", s["sim_warning"]))
     story.append(_aqi_table(env.aqi, s))
     story.append(Spacer(1, 0.4 * cm))
 
@@ -525,31 +551,38 @@ def generate_evidence_pdf(
     story.append(Paragraph("Environmental Corroboration Score", s["section"]))
     story.append(
         Paragraph(
-            "⚠ Heuristic estimate only – not scientific verification. "
+            "Heuristic estimate only – not scientific verification. "
             "Score indicates how well environmental readings align with the incident category.",
             s["note"],
         )
     )
 
-    score_pct = f"{env.corroboration_score * 100:.0f}%"
-    score_label = (
-        "Strong corroboration"
-        if env.corroboration_score >= 0.7
-        else "Moderate corroboration"
-        if env.corroboration_score >= 0.4
-        else "Weak corroboration"
-    )
-    story.append(
-        Paragraph(
-            f"Score: <b>{score_pct}</b>  ({score_label})",
-            s["body"],
+    score = env.corroboration_score
+    available = request.corroboration_available is not False and score is not None and isfinite(score)
+    if request.corroboration_available is None and not env.corroboration_notes:
+        available = False
+    if not available:
+        story.append(Paragraph("Score: <b>Unavailable</b> (no supported score was computed for this report).", s["body"]))
+    else:
+        score_pct = f"{env.corroboration_score * 100:.0f}%"
+        score_label = (
+            "Strong corroboration"
+            if env.corroboration_score >= 0.7
+            else "Moderate corroboration"
+            if env.corroboration_score >= 0.4
+            else "Weak corroboration"
         )
-    )
-    story.append(_corroboration_bar_table(env.corroboration_score, s))
-    story.append(Spacer(1, 0.2 * cm))
+        story.append(
+            Paragraph(
+                f"Score: <b>{score_pct}</b>  ({score_label})",
+                s["body"],
+            )
+        )
+        story.append(_corroboration_bar_table(env.corroboration_score, s))
+        story.append(Spacer(1, 0.2 * cm))
 
     for note in env.corroboration_notes:
-        story.append(Paragraph(f"• {note}", s["note"]))
+        story.append(Paragraph(f"• {_safe(note)}", s["note"]))
 
     story.append(Spacer(1, 0.4 * cm))
 
@@ -565,7 +598,7 @@ def generate_evidence_pdf(
             )
         )
         for iid in request.nearby_incident_ids[:20]:  # cap at 20
-            story.append(Paragraph(f"• {iid}", s["note"]))
+            story.append(Paragraph(f"• {_safe(iid)}", s["note"]))
         if len(request.nearby_incident_ids) > 20:
             story.append(
                 Paragraph(
@@ -585,31 +618,39 @@ def generate_evidence_pdf(
             "Missing readings are marked N/A and must not be assumed or fabricated. "
             "Simulated data is clearly labelled. "
             "This report does not constitute legal evidence without independent verification. "
-            "All timestamps are ISO 8601 UTC.",
+            "Local display times use IST; report and generation timestamps are also recorded in UTC. Reference guidelines use averaging periods and are not directly comparable to a single reading.",
             s["note"],
         )
     )
     story.append(
         Paragraph(
             f"AeroNishaan  |  Generated {datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}  |  "
-            f"Incident {request.incident_id}",
+            f"Incident {_safe(request.incident_id)}",
             s["footer"],
         )
     )
 
-    doc.build(story)
+    def page_footer(canvas, document):
+        canvas.saveState()
+        canvas.setStrokeColor(_BORDER)
+        canvas.line(1.5 * cm, 1.45 * cm, A4[0] - 1.5 * cm, 1.45 * cm)
+        canvas.setFont("Helvetica", 8)
+        canvas.setFillColor(_MID_GREY)
+        canvas.drawString(1.5 * cm, 1.05 * cm, "AeroNishaan | Private observation - not independently verified")
+        canvas.drawRightString(A4[0] - 1.5 * cm, 1.05 * cm, f"Page {document.page}")
+        canvas.restoreState()
+    doc.build(story, onFirstPage=page_footer, onLaterPages=page_footer)
     pdf_bytes = buf.getvalue()
 
     # ── Persist to disk (temp) ─────────────────────────────────────────────
     export_id = str(uuid.uuid4())
-    os.makedirs(settings.PDF_OUTPUT_DIR, exist_ok=True)
-    out_path = os.path.join(settings.PDF_OUTPUT_DIR, f"{export_id}.pdf")
-    try:
-        with open(out_path, "wb") as fh:
-            fh.write(pdf_bytes)
-        logger.info("Evidence PDF saved: %s (%d bytes)", out_path, len(pdf_bytes))
-    except OSError as exc:
-        logger.warning("Could not write PDF to disk: %s", exc)
+    if persist:
+        try:
+            os.makedirs(settings.PDF_OUTPUT_DIR, exist_ok=True)
+            with open(os.path.join(settings.PDF_OUTPUT_DIR, f"{export_id}.pdf"), "wb") as fh:
+                fh.write(pdf_bytes)
+        except OSError:
+            logger.warning("Could not write PDF to disk")
 
     response = EvidencePDFResponse(
         export_id=export_id,

@@ -10,7 +10,7 @@ from typing import Any, Optional
 import httpx
 
 from ..core.config import get_settings
-from .schemas import AQISnapshot, EnvironmentSnapshot, WeatherSnapshot
+from .schemas import AQISnapshot, EnvironmentSnapshot, WeatherSnapshot, ForecastReading
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +49,28 @@ def _safe_first(data: dict[str, Any], key: str) -> Optional[float]:
     return float(val)
 
 
+def _future_indices(hourly: dict, now: datetime) -> list[tuple[int, datetime]]:
+    result = []
+    for index, raw in enumerate(hourly.get("time") or []):
+        try:
+            stamp = datetime.fromisoformat(raw)
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=timezone.utc)
+            if stamp > now:
+                result.append((index, stamp))
+        except (ValueError, TypeError):
+            continue
+    return sorted(result, key=lambda item: item[1])
+
+
+def _hourly_value(hourly: dict, key: str, index: int) -> Optional[float]:
+    try:
+        value = hourly[key][index]
+        return float(value) if value is not None else None
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+
+
 async def _fetch_weather(
     lat: float, lon: float, client: httpx.AsyncClient
 ) -> WeatherSnapshot:
@@ -61,9 +83,9 @@ async def _fetch_weather(
             params={
                 "latitude": lat,
                 "longitude": lon,
-                "hourly": ",".join(_WEATHER_VARS),
+                "hourly": ",".join(_WEATHER_VARS + ["precipitation_probability"]),
                 "current": ",".join(_WEATHER_VARS),
-                "forecast_days": 1,
+                "forecast_days": 2,
                 "timezone": "UTC",
             },
             timeout=10.0,
@@ -71,7 +93,7 @@ async def _fetch_weather(
         resp.raise_for_status()
         body = resp.json()
     except Exception as exc:
-        logger.warning("Weather fetch failed for (%s, %s): %s", lat, lon, exc)
+        logger.warning("Weather provider unavailable")
         return WeatherSnapshot(
             is_simulated=True,
             missing_fields=_WEATHER_VARS,
@@ -87,12 +109,18 @@ async def _fetch_weather(
             missing.append(key)
         return float(v) if v is not None else None
 
-    # Grab next-hour forecast from hourly[1] if available
+    indices = _future_indices(hourly, datetime.now(timezone.utc))
     def _hourly_next(key: str) -> Optional[float]:
-        vals = hourly.get(key)
-        if vals and len(vals) > 1:
-            return float(vals[1]) if vals[1] is not None else None
-        return None
+        return _hourly_value(hourly, key, indices[0][0]) if indices else None
+
+    forecast = [
+        ForecastReading(timestamp=stamp,
+            temperature_c=_hourly_value(hourly, "temperature_2m", idx),
+            visibility_m=_hourly_value(hourly, "visibility", idx),
+            weather_code=_hourly_value(hourly, "weather_code", idx),
+            precipitation_probability=_hourly_value(hourly, "precipitation_probability", idx))
+        for idx, stamp in indices[::3][:6]
+    ]
 
     return WeatherSnapshot(
         temperature_c=_get("temperature_2m"),
@@ -108,6 +136,7 @@ async def _fetch_weather(
         weather_code=int(_get("weather_code")) if _get("weather_code") is not None else None,
         forecast_precipitation_mm=_hourly_next("precipitation"),
         forecast_visibility_m=_hourly_next("visibility"),
+        forecast=forecast,
         fetched_at=datetime.now(timezone.utc),
         missing_fields=missing,
     )
@@ -127,7 +156,7 @@ async def _fetch_aqi(
                 "longitude": lon,
                 "hourly": ",".join(_AQI_VARS),
                 "current": ",".join(_AQI_VARS),
-                "forecast_days": 1,
+                "forecast_days": 2,
                 "timezone": "UTC",
             },
             timeout=10.0,
@@ -135,7 +164,7 @@ async def _fetch_aqi(
         resp.raise_for_status()
         body = resp.json()
     except Exception as exc:
-        logger.warning("AQI fetch failed for (%s, %s): %s", lat, lon, exc)
+        logger.warning("Air quality provider unavailable")
         return AQISnapshot(
             is_simulated=True,
             missing_fields=_AQI_VARS,
@@ -151,11 +180,9 @@ async def _fetch_aqi(
             missing.append(key)
         return float(v) if v is not None else None
 
+    indices = _future_indices(hourly, datetime.now(timezone.utc))
     def _hourly_next(key: str) -> Optional[float]:
-        vals = hourly.get(key)
-        if vals and len(vals) > 1:
-            return float(vals[1]) if vals[1] is not None else None
-        return None
+        return _hourly_value(hourly, key, indices[0][0]) if indices else None
 
     return AQISnapshot(
         pm2_5_ugm3=_get("pm2_5"),

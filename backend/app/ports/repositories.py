@@ -17,9 +17,14 @@ def utc_iso(timestamp: datetime) -> str:
 
 class ReportCategory(str, Enum):
     FOG = "fog"
+    MIST = "mist"
     SMOG = "smog"
+    HAZE = "haze"
     SMOKE = "smoke"
+    OPEN_WASTE_BURNING = "open_waste_burning"
+    INDUSTRIAL_EMISSIONS = "industrial_emissions"
     DUST = "dust"
+    VEHICLE_SMOKE = "vehicle_smoke"
     UNCLEAR = "unclear"
     IRRELEVANT = "irrelevant"
 

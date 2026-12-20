@@ -86,3 +86,15 @@ class TestCorroborationScoring:
     def test_disclaimer_always_present(self):
         _, notes = _compute_corroboration(_make_weather(), _make_aqi())
         assert any("heuristic" in n.lower() for n in notes)
+
+
+def test_forecasts_use_future_timestamps():
+    from datetime import datetime, timezone
+    from backend.app.environment.weather import _future_indices, _hourly_value
+    hourly = {"time":["2026-12-19T00:00","2026-12-19T08:00","2026-12-19T09:00","2026-12-19T10:00"],
+              "temperature_2m":[12,22,24,None]}
+    future = _future_indices(hourly, datetime(2026,12,19,8,30,tzinfo=timezone.utc))
+    assert [item[0] for item in future] == [2,3]
+    assert _hourly_value(hourly,"temperature_2m",future[0][0]) == 24
+    assert _hourly_value(hourly,"temperature_2m",future[1][0]) is None
+    assert _hourly_value(hourly,"missing",0) is None
