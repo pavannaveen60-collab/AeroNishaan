@@ -38,6 +38,12 @@ async def list_incidents(
     filtered = []
     for incident in incidents:
         data = incident_dict(request, incident, x_owner_id)
+        if (
+            data["status"] == "rejected"
+            or data["report_status"] == "rejected"
+            or data["category"] == "irrelevant"
+        ):
+            continue
         if status_filter and data["status"] != status_filter:
             continue
         location = data["public_location"]
@@ -88,6 +94,7 @@ def incident_dict(request, incident, owner):
     report = report_service(request).get_report(incident.report_id, owner)
     data["category"] = report.category.value if report.category else "unclear"
     data["report_id"] = report.id
+    data["report_status"] = getattr(report.status, "value", report.status)
     try:
         data["processing"] = json.loads(
             request.app.state.storage.get(owner, f"reports/{report.id}/processing")

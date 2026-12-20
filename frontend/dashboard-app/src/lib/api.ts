@@ -87,7 +87,11 @@ type ApiIncident = {
   analysis?: {simulated?:boolean;title?:string}; report_id?: string;
 }
 function normalize(row:ApiIncident): Incident[] {
-  if (!row.public_location) return [];
+  if (
+    !row.public_location ||
+    row.status === "rejected" ||
+    row.category === "irrelevant"
+  ) return [];
   const {latitude,longitude} = row.public_location;
   return [{id:row.id,title:row.analysis?.title || ((row.category || "Unclear") + " observation"),summary:row.description || "Private observation awaiting review.",
     category:row.category || "unclear",status:row.status,location:`${latitude}, ${longitude} (approx.)`,latitude,longitude,
