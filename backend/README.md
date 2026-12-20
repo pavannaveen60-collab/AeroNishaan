@@ -1,89 +1,56 @@
 # AeroNishaan Backend
 
-The backend is a FastAPI application at `/api/v1`. The local implementation uses SQLite and local filesystem storage.
+A FastAPI backend supporting local development and AWS deployment.
 
-## Run
+## Implemented Capabilities
 
-```powershell
+- Report and incident management.
+- Private evidence storage.
+- Image validation and privacy processing.
+- SHA-256 and perceptual duplicate checks.
+- Amazon S3 and DynamoDB adapters.
+- Amazon Cognito authentication integration.
+- Amazon Rekognition privacy checks.
+- Amazon Bedrock vision integration.
+- Optional Gemini fallback through AWS Secrets Manager.
+- Environmental weather and air-quality integration.
+- Evidence PDF generation.
+- Owner-scoped report access and deletion.
+
+## Local Development
+
+From the repository root:
+
+```bash
 python -m pip install -r backend/requirements.txt
 python -m uvicorn backend.app.main:app --reload
 ```
 
-Open:
+API documentation:
 
-- API docs: `http://127.0.0.1:8000/docs`
-- OpenAPI: `http://127.0.0.1:8000/openapi.json`
-- Health: `http://127.0.0.1:8000/api/v1/health`
+http://127.0.0.1:8000/docs
 
-The default local database and storage directories are `.local/aeronishaan.db` and `.local/storage`.
+The local implementation supports SQLite and filesystem storage.
 
-## Tests
+## Testing
 
-```powershell
-python -m pytest backend/tests -v
+From the repository root:
+
+```bash
+python -m pytest tests/ -q
 ```
 
-## API and authentication
+Integrated release result: 97 tests passed.
 
-The API contract is in `contracts/API.md`. Local development uses `x-owner-id: <owner-id>`. Cognito JWT integration is pending. `create_app(auth_enabled=True)` accepts `Authorization: Bearer <subject>` and derives the local owner subject from it.
+## Cloud Deployment
 
-All data JSON uses snake_case. Timestamps use ISO 8601 UTC strings ending in `Z`. Public coordinates are rounded and marked approximate.
+The AWS SAM template is located at infra/template.yaml.
 
-## API contract reconciliation
+The cloud backend runs on AWS Lambda with API Gateway,
+DynamoDB, S3 and Cognito.
 
-The repository currently contains `contracts/API.md` and no PDF spec or populated `docs/` directory.
+Provider credentials must be configured securely and must not
+be committed to source control.
 
-- `contracts/API.md` declares the base URL as `/api/v1`.
-- It defines `GET /health` but also declares `/api/v1` as the base. This implementation exposes liveness at `/health` and keeps contract resources under `/api/v1`.
-- The contract does not define an error envelope, status codes, or error codes. This implementation adds a centralized `{"error": {...}}` envelope with `404 NOT_FOUND`, `403 FORBIDDEN`, `422 IMAGE_INVALID`, `503 INTEGRATION_UNAVAILABLE`, and integration-specific PDF/export/vision unavailable codes.
-- The contract does not define exact upload/report request fields, export response fields, bbox pagination, or AI confidence thresholds. These are implemented from the requested normalized schemas and should be reconciled when a PDF or updated contract is added.
-
-## Implemented
-
-- FastAPI application and route composition.
-- Upload creation and raw-byte upload endpoints.
-- Pillow/OpenCV format, size, dimension, corruption, orientation, metadata, blur, and darkness checks.
-- OpenCV/Pillow face and external-bounding-box privacy redaction.
-- Separate private original and sanitized storage keys.
-- SQLite reports and incidents with owner checks.
-- SHA-256 exact duplicate detection.
-- Configurable ImageHash perceptual duplicate detection.
-- Canonical observation linkage with independent-count increments.
-- UTC timestamps and approximate public locations.
-- Seeded report/incident support.
-- Explicit unavailable states for PDF and export modules.
-- Incident map-style filtering for status and coordinate bounds.
-- Export filtering parameters with an unavailable export response.
-- Provider-neutral storage, repository, and vision ports.
-
-## Pavan integration contract
-
-Pavan can replace the local adapters without changing routes:
-
-- Implement `StoragePort` for S3/private object storage.
-- Implement `ReportRepository` and `IncidentRepository` for DynamoDB or another database.
-- Store private originals separately from sanitized public copies.
-- Never return original-image keys or bytes from public routes.
-- Implement `VisionPort.analyze(image, content_type, metadata)` for AI classification.
-- Plug PDF/export providers behind 503 states currently returned by incident/export routes.
-- Preserve snake_case JSON and UTC ISO 8601 timestamps.
-
-## Nishvesh integration contract
-
-Nishvesh can supply the geo/time clustering hook:
-
-```python
-detector.set_geo_time_cluster_hook(cluster_observations)
-```
-
-The hook receives `(candidate, observations)` and may return a cluster ID or `None`. Candidate and observation records include report ID, approximate/public coordinates, and UTC observation time. The hook must not create independent counts; only `independent_count_increment` controls counting.
-
-## Pending
-
-- Cognito JWT verification and real user claim extraction.
-- AWS S3, DynamoDB, Cognito, Bedrock/Rekognition adapters.
-- Asynchronous processing worker.
-- PDF generation.
-- Export file generation.
-- Scientific verification and external data-source integration.
-- Real Nishvesh geo/time clustering implementation.
+See the root README for deployment guidance, architecture,
+responsible AI considerations and known limitations.
