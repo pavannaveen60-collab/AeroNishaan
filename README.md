@@ -20,6 +20,32 @@ Gemini Secrets Manager configuration.
 An AI-powered environmental observation and evidence platform built for
 AWS Winter Hacks 2026 — Bharat Builds Tour.
 
+<!-- aeronishaan-demo-gallery:start -->
+### Video Demonstration
+
+[Watch the Winter Hacks 2026 demo on YouTube](https://youtu.be/gi7VylAorvc)
+
+### Application Screenshots
+
+The following captures are from our working application and live tests.
+
+![Environmental observation map and incident details](docs/demo-gallery/live-map.png)
+
+| Smoke observation — Bengaluru | Fog observation — Tumakuru | AeroAlert — nearby community alerts |
+| :---: | :---: | :---: |
+| <img src="docs/demo-gallery/smoke-observation.webp" alt="Bengaluru smoke observation" width="250"> | <img src="docs/demo-gallery/fog-observation.webp" alt="Tumakuru fog observation" width="250"> | <img src="docs/demo-gallery/aeroalert.webp" alt="AeroAlert enabled on mobile" width="250"> |
+
+AeroAlert displays voluntarily shared observations within approximately 2 km while the map is open. These are unverified community observations, not emergency warnings.
+
+![Irrelevant image rejection](docs/demo-gallery/rejected-image.png)
+
+### Deployed AWS Architecture
+
+![AWS architecture: Amplify, Cognito, API Gateway, Lambda, S3, DynamoDB, Rekognition and Secrets Manager](docs/demo-gallery/aws-architecture.png)
+
+AeroAlert reuses the existing Lambda, API Gateway and DynamoDB infrastructure.
+<!-- aeronishaan-demo-gallery:end -->
+
 ## The Problem
 
 Air pollution, winter smog, smoke and dust affect millions of people.
