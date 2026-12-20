@@ -264,10 +264,22 @@ button { cursor: pointer; }
 
 @media (max-width: 700px) {
   .location-search { left:68px;right:12px;max-width:none; }
-  .language-switch { top:max(68px,calc(env(safe-area-inset-top) + 52px)); right:12px; }
+  .language-switch {
+    top:max(70px,calc(env(safe-area-inset-top) + 54px));
+    right:12px;
+    width:96px;
+    height:58px;
+    justify-content:center;
+  }
+  .language-switch button {
+    flex:1;
+    min-width:0;
+    height:44px;
+    padding:0 4px;
+  }
   .location-name { flex:1;min-width:0; }
   .location-name span { overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
-  .aqi-control { left:68px;right:68px;min-width:0; }
+  .aqi-control { left:16px;right:116px;min-width:0; }
   .map-actions { top:136px; }
   .report-fab { bottom:96px; }
   .environment-sheet { width:100%;border-radius:18px 18px 0 0; }
