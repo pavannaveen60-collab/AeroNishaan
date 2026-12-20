@@ -1,5 +1,20 @@
 # AeroNishaan
 
+## Live Application
+
+**Website:** [Launch AeroNishaan](https://main.d166foqimf3ucv.amplifyapp.com)
+
+The frontend is hosted on AWS Amplify, connected to
+Amazon API Gateway, AWS Lambda, Amazon Cognito,
+Amazon DynamoDB and Amazon S3.
+
+Both localhost and the hosted frontend are supported.
+For future SAM deployments, preserve the existing stack
+parameters, including HostedFrontendOrigin and the
+Gemini Secrets Manager configuration.
+
+
+
 **See the air. Document the evidence. Empower communities.**
 
 An AI-powered environmental observation and evidence platform built for

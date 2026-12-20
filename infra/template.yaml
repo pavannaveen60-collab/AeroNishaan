@@ -12,6 +12,9 @@ Parameters:
   FrontendOrigin:
     Type: String
     Default: http://localhost:3001
+  HostedFrontendOrigin:
+    Type: String
+    Default: ""
   GeminiEnabled:
     Type: String
     Default: "false"
@@ -26,6 +29,7 @@ Parameters:
     Default: ""
 
 Conditions:
+  HasHostedFrontend: !Not [!Equals [!Ref HostedFrontendOrigin, ""]]
   GeminiSecretAccessEnabled: !Equals [!Ref GeminiEnabled, "true"]
 
 Resources:
@@ -155,8 +159,10 @@ Resources:
         - COGNITO
       CallbackURLs:
         - !Sub "${FrontendOrigin}/"
+        - !If [HasHostedFrontend, !Sub "${HostedFrontendOrigin}/", !Ref "AWS::NoValue"]
       LogoutURLs:
         - !Sub "${FrontendOrigin}/"
+        - !If [HasHostedFrontend, !Sub "${HostedFrontendOrigin}/", !Ref "AWS::NoValue"]
       PreventUserExistenceErrors: ENABLED
       EnableTokenRevocation: true
 
@@ -175,6 +181,7 @@ Resources:
       CorsConfiguration:
         AllowOrigins:
           - !Ref FrontendOrigin
+          - !If [HasHostedFrontend, !Ref HostedFrontendOrigin, !Ref "AWS::NoValue"]
         AllowHeaders:
           - Authorization
           - Content-Type
@@ -246,7 +253,10 @@ Resources:
           IMAGE_OBSERVATIONS_TABLE: !Ref ImageObservationsTable
           COGNITO_ISSUER: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}"
           COGNITO_CLIENT_ID: !Ref UserPoolClient
-          CORS_ORIGINS: !Ref FrontendOrigin
+          CORS_ORIGINS: !If
+            - HasHostedFrontend
+            - !Join [",", [!Ref FrontendOrigin, !Ref HostedFrontendOrigin]]
+            - !Ref FrontendOrigin
           GEMINI_ENABLED: !Ref GeminiEnabled
           GEMINI_MODEL: !Ref GeminiModel
           GEMINI_API_KEY_SECRET_ARN: !Ref GeminiApiKeySecretArn
