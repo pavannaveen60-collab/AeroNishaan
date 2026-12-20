@@ -1,6 +1,7 @@
 import atexit
 import json
 import logging
+import os
 import re
 import uuid
 from contextlib import asynccontextmanager
@@ -85,6 +86,8 @@ def configure_logging(level: str) -> None:
     handler.setFormatter(StructuredFormatter())
     root.addHandler(handler)
     root.setLevel(level)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 
 def create_app(
@@ -125,12 +128,31 @@ def create_app(
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "X-Owner-ID"],
+        expose_headers=["X-Export-ID", "X-Request-ID"],
     )
 
     app.state.storage = LocalStorageAdapter(storage_root)
     app.state.report_repository = SQLiteReportRepository(database)
     app.state.incident_repository = SQLiteIncidentRepository(database)
     app.state.duplicate_detection = DuplicateDetectionService(database)
+    app.state.aws_enabled = os.getenv("AWS_ENABLED", "false").lower() == "true"
+    if app.state.aws_enabled:
+        if not auth_enabled:
+            raise RuntimeError("AWS mode requires Cognito authentication")
+        import boto3
+        from .adapters.aws import S3Adapter, DynamoRepository, CloudDuplicateDetector
+        from .adapters.resilient_vision import ResilientVision
+        app.state.report_repository.close()
+        app.state.incident_repository.close()
+        app.state.duplicate_detection.close()
+        dynamo = boto3.resource("dynamodb")
+        app.state.storage = S3Adapter(os.environ["S3_BUCKET"], boto3.client("s3"))
+        app.state.report_repository = DynamoRepository(dynamo.Table(os.environ["REPORTS_TABLE"]), "report")
+        app.state.incident_repository = DynamoRepository(dynamo.Table(os.environ["INCIDENTS_TABLE"]), "incident")
+        app.state.duplicate_detection = CloudDuplicateDetector(
+            dynamo.Table(os.environ["IMAGE_OBSERVATIONS_TABLE"])
+        )
+        vision = vision or ResilientVision()
     app.state.vision = vision
     app.state.auth_enabled = auth_enabled
 
@@ -200,7 +222,7 @@ def create_app(
                 code = "EXPORT_UNAVAILABLE"
             elif status_name == "unavailable" and "vision" in str(request.url.path).lower():
                 code = "VISION_UNAVAILABLE"
-        message = detail if isinstance(detail, str) else str(detail)
+        message = detail if isinstance(detail, str) else "Request could not be completed"
         return error_response(request, code, message, exc.status_code, {"detail": detail})
 
     @app.exception_handler(RequestValidationError)
