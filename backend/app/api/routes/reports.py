@@ -511,3 +511,8 @@ async def analyze_report(report_id: str, body: ReviewRequest, request: Request):
         incident.description = "AI-assisted observation; not scientifically verified."
         request.app.state.incident_repository.update(incident, owner)
     return {**public_report_dict(report), "analysis": safe_analysis}
+
+
+# Separate, opt-in metadata-only community feed.
+from .community_alerts import router as community_alerts_router
+router.include_router(community_alerts_router)

@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import NearbyAlerts, { ShareCommunityAlert } from "@/components/nearby-alerts";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -462,6 +463,7 @@ export default function HomePage() {
         </div>
       </div>
 
+      <NearbyAlerts signedIn={signedIn} />
       <button className="report-fab" type="button" onClick={openObservation} aria-label={t.addObservation}><Plus /></button>
 
       <section className={`environment-sheet ${sheetExpanded ? "expanded" : ""}`} aria-label="Environmental details">
@@ -530,6 +532,7 @@ export default function HomePage() {
             <div><span>{t.integrity}</span><strong>{integrity.status ? humanLabel(integrity.status) : "Authenticity unverified"}</strong></div>
             <div><span>{t.aiClassification}</span><strong>{reportDetail?.analysis ? humanLabel((reportDetail.analysis as Record<string,unknown>).category) : t.pendingShort}</strong></div>
           </div>
+          {selected.reportId && selected.source === "api" && selected.category !== "irrelevant" && selected.category !== "unclear" && <ShareCommunityAlert key={selected.reportId} reportId={selected.reportId} />}
           <div className="incident-actions">
             <button type="button" onClick={() => router.push(`/reports?report=${selected.reportId || ""}`)}>{t.viewFull}</button>
             <button type="button" disabled={pdfBusy} onClick={() => void downloadSelectedPdf()}>{pdfBusy ? (language === "hi" ? "PDF तैयार हो रही है…" : "Preparing PDF…") : t.evidencePdf}</button>

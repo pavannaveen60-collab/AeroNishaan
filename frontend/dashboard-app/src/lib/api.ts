@@ -200,3 +200,28 @@ export async function fetchSanitizedReportImage(reportId:string): Promise<string
   const blob = await api(`/reports/${encodeURIComponent(reportId)}/image`).then(r=>r.blob());
   return URL.createObjectURL(blob);
 }
+
+export type NearbyCommunityAlert = {
+  id: string; category: string; distance_km: number; observed_at: string; expires_at: string;
+};
+
+export async function getNearbyCommunityAlerts(latitude: number, longitude: number): Promise<NearbyCommunityAlert[]> {
+  const result = await api("/reports/community-alerts/nearby", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({latitude, longitude}),
+  }).then(response => response.json());
+  if (!Array.isArray(result.alerts)) throw new Error("Invalid nearby alert response.");
+  return result.alerts;
+}
+
+export async function getCommunityAlertStatus(reportId: string): Promise<boolean> {
+  const result = await api("/reports/community-alerts/publish/" + encodeURIComponent(reportId)).then(response => response.json());
+  return result.shared === true;
+}
+
+export async function setCommunityAlertSharing(reportId: string, share: boolean): Promise<boolean> {
+  const result = await api("/reports/community-alerts/publish/" + encodeURIComponent(reportId), {
+    method: share ? "POST" : "DELETE",
+  }).then(response => response.json());
+  return result.shared === true;
+}
