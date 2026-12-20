@@ -242,3 +242,9 @@ secrets*.*
 .DS_Store
 *.pem
 *.key
+.venv/
+.env
+.env.local
+.aws-sam/
+__pycache__/
+.pytest_cache/
